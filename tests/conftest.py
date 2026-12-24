@@ -35,14 +35,16 @@ class FakeKD:
         self.login_mode = "ok"  # "ok" | "404" | "error"
         self.used_down = 0  # 0이 아니면 토큰과 무관하게 이 상태 코드로 응답
         self.new_token = jwt(30 * DAY, "new")
+        self.number = "1234"  # 계정에 유효한 번호는 하나. 새로 요청하면 이전 번호는 무효
+        self.pending = None
 
     def count(self, path: str) -> int:
         return self.calls.count(path)
 
     async def handle(self, request: web.Request) -> web.Response:
-        key = request.headers["x-message-id"]
-        body = json.loads(decrypt(key, await request.text()))
         self.calls.append(request.path)
+        key = request.headers.get("x-message-id")  # complex-list 는 암호화하지 않는다
+        body = json.loads(decrypt(key, await request.text())) if key else {}
 
         def reply(data, status=200):
             return web.Response(status=status, text=encrypt(key, json.dumps(data)), headers={"x-message-id": key})
@@ -50,6 +52,8 @@ class FakeKD:
         if request.path == "/users/login2":
             if self.login_mode == "404":
                 return web.Response(status=404)
+            if self.login_mode == "ok" and body["App_Certify"] != self.number:
+                return reply({"Error_Cd": "5007", "Error_Nm": "[PhoneCertify] 미인증"}, 404)
             if self.login_mode == "error":
                 return reply({"Error_Cd": "9999", "Error_Nm": "busy"})
             self.valid.add(self.new_token)
@@ -65,7 +69,15 @@ class FakeKD:
                 return reply(err, 404 if self.reject == "404" else 200)
             rows = [{"Start_Time": body["End_Time"][:10], "Amount": "5", "Unit": "KWh"}]
             return reply({"Error_Cd": "0000", "Error_Nm": "성공", "Resources": rows})
+        if request.path == "/info/complex-list":
+            return web.Response(text=json.dumps({"Resources": [{"Complex": 1, "Complex_Name": "test"}]}))
+        if request.path == "/users/certification":
+            if body["Certify_Number"] != self.pending:
+                return reply({"Error_Cd": "5001", "Error_Nm": "wrong"})
+            self.number = self.pending
+            return reply({"Error_Cd": "0000", "Error_Nm": "성공"})
         if request.path == "/users/certification-code":
+            self.number, self.pending = None, "9999"
             return reply({"Error_Cd": "0000", "Error_Nm": "성공"})
         return web.Response(status=500)
 

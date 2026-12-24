@@ -1,4 +1,8 @@
-"""Config flow: 아이디/비번 -> 단지 선택 -> (필요 시) 월패드 인증번호 입력."""
+"""Config flow: 아이디/비번 -> 단지 선택 -> (필요 시) 인증번호.
+
+월패드 새 번호를 요청하면 이전 번호가 무효가 되어 휴대폰 앱 인증이 풀리는 것으로 보인다(2026-12-24).
+그래서 새 번호는 사용자가 메뉴에서 직접 고를 때만 요청하고, 기본은 앱에서 쓰는 번호로 로그인만 한다.
+"""
 from __future__ import annotations
 
 import logging
@@ -8,7 +12,7 @@ from typing import Any
 import aiohttp
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -38,7 +42,7 @@ class KDOneConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._client: KDOneClient | None = None
         self._complexes: list[dict[str, Any]] = []
-        self._reauth_entry = None
+        self._entry: ConfigEntry | None = None  # 재인증/재구성 대상
         self._start_month: str | None = None
 
     # 1) 계정 ------------------------------------------------------------
@@ -54,8 +58,7 @@ class KDOneConfigFlow(ConfigFlow, domain=DOMAIN):
                 async_get_clientsession(self.hass),
                 user_input[CONF_USERNAME],
                 user_input[CONF_PASSWORD],
-                # 이미 월패드 인증을 마친 번호(CLI 등)가 있으면 재사용 -> 인증번호 재요청 없이 로그인.
-                # 실패하면 complex 단계에서 월패드 인증번호를 새로 요청한다.
+                # 이미 월패드 인증을 마친 번호(휴대폰 앱 등)가 있으면 그 번호로 로그인만 한다.
                 app_certify=(user_input.get(CONF_APP_CERTIFY) or "").strip() or None,
             )
             try:
@@ -86,26 +89,15 @@ class KDOneConfigFlow(ConfigFlow, domain=DOMAIN):
             self._client.complex_id = user_input[CONF_COMPLEX]
             await self.async_set_unique_id(f"{self._client.complex_id}_{self._client.username}")
             self._abort_if_unique_id_configured()
-            try:
-                await self._client.login()
+            if not self._client.app_certify:
+                return await self.async_step_choose()
+            if error := await self._try_login():
+                if error != "number_rejected":
+                    errors["base"] = error
+                else:
+                    return await self.async_step_choose()
+            else:
                 return self._finish()
-            except KDOneNeedCertification:
-                pass
-            except KDOneError as err:
-                _LOGGER.warning("로그인 실패: %s", err)
-            except (aiohttp.ClientError, TimeoutError):
-                _LOGGER.exception("로그인 요청 실패")
-                errors["base"] = "cannot_connect"
-            if not errors:
-                try:
-                    await self._client.request_certification_code()
-                    return await self.async_step_certify()
-                except KDOneError as err:
-                    _LOGGER.warning("인증번호 요청 실패: %s", err)
-                    errors["base"] = "invalid_auth"
-                except (aiohttp.ClientError, TimeoutError):
-                    _LOGGER.exception("인증번호 요청 실패")
-                    errors["base"] = "cannot_connect"
         options = [
             SelectOptionDict(
                 value=str(c.get("Complex")),
@@ -125,7 +117,55 @@ class KDOneConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    # 3) 월패드 인증번호 ----------------------------------------------------
+    async def _try_login(self) -> str | None:
+        """현재 번호로 로그인만 한다(새 번호를 요청하지 않는다). 실패하면 오류 키."""
+        assert self._client
+        try:
+            await self._client.login()
+        except KDOneNeedCertification:
+            return "number_rejected"
+        except KDOneError as err:
+            _LOGGER.warning("로그인 실패: %s", err)
+            return "invalid_auth"
+        except (aiohttp.ClientError, TimeoutError):
+            _LOGGER.exception("로그인 요청 실패")
+            return "cannot_connect"
+        return None
+
+    # 3) 인증번호: 앱에서 쓰는 번호 입력 또는 새 번호 요청 ---------------------------
+    async def async_step_choose(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="choose", menu_options=["existing_number", "new_number"])
+
+    async def async_step_existing_number(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        assert self._client
+        if user_input is not None:
+            self._client.app_certify = user_input[CONF_CERT_NUMBER].strip()
+            if error := await self._try_login():
+                errors["base"] = error
+            else:
+                return self._finish()
+        return self.async_show_form(
+            step_id="existing_number",
+            data_schema=vol.Schema({vol.Required(CONF_CERT_NUMBER): str}),
+            errors=errors,
+        )
+
+    async def async_step_new_number(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """월패드로 새 번호 요청. 휴대폰 앱 인증이 풀릴 수 있어 사용자가 고를 때만 온다."""
+        assert self._client
+        try:
+            await self._client.request_certification_code()
+        except KDOneError as err:
+            _LOGGER.warning("인증번호 요청 실패: %s", err)
+            return self.async_abort(reason="invalid_auth")
+        except (aiohttp.ClientError, TimeoutError):
+            _LOGGER.exception("인증번호 요청 실패")
+            return self.async_abort(reason="cannot_connect")
+        return await self.async_step_certify()
+
     async def async_step_certify(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         assert self._client
@@ -145,22 +185,23 @@ class KDOneConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    # 재인증(토큰/기기인증 만료 시) -------------------------------------------
-    async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
-        self._reauth_entry = self._get_reauth_entry()
-        self._client = KDOneClient(
+    # 재인증(번호 거절 시)과 재구성(번호만 바꿀 때) ------------------------------
+    def _client_for(self, entry: ConfigEntry) -> KDOneClient:
+        self._entry = entry
+        return KDOneClient(
             async_get_clientsession(self.hass),
-            entry_data[CONF_USERNAME],
-            entry_data[CONF_PASSWORD],
-            complex_id=entry_data[CONF_COMPLEX],
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
+            complex_id=entry.data[CONF_COMPLEX],
         )
-        try:
-            await self._client.request_certification_code()
-        except KDOneError:
-            return self.async_abort(reason="invalid_auth")
-        except (aiohttp.ClientError, TimeoutError):
-            return self.async_abort(reason="cannot_connect")
-        return await self.async_step_certify()
+
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
+        self._client = self._client_for(self._get_reauth_entry())
+        return await self.async_step_choose()
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        self._client = self._client_for(self._get_reconfigure_entry())
+        return await self.async_step_choose()
 
     def _finish(self) -> ConfigFlowResult:
         c = self._client
@@ -173,9 +214,9 @@ class KDOneConfigFlow(ConfigFlow, domain=DOMAIN):
             CONF_ACCESS_TOKEN: c.access_token,
             CONF_REFRESH_TOKEN: c.refresh_token,
         }
-        if self._reauth_entry:
-            data[CONF_START_MONTH] = self._reauth_entry.data.get(CONF_START_MONTH)
-            return self.async_update_reload_and_abort(self._reauth_entry, data=data)
+        if self._entry:
+            data[CONF_START_MONTH] = self._entry.data.get(CONF_START_MONTH)
+            return self.async_update_reload_and_abort(self._entry, data=data)
         data[CONF_START_MONTH] = self._start_month
         name = next(
             (x.get("Complex_Name") for x in self._complexes if str(x.get("Complex")) == c.complex_id),

@@ -9,7 +9,7 @@
           "app_certify": "기존 인증번호 (선택)",
           "start_month": "데이터 시작 월 (선택, 예: 2025-10)"
         },
-        "description": "이미 월패드 인증을 마친 번호가 있으면 입력하세요. 비워 두면 월패드로 새 인증번호를 요청합니다. 입주 전 기록을 빼려면 데이터 시작 월을 입력하세요."
+        "description": "휴대폰 앱에서 쓰는 월패드 인증번호를 알고 있으면 입력하세요. 비워 두면 다음 단계에서 번호 입력과 새 번호 요청 중에 고릅니다. 입주 전 기록을 빼려면 데이터 시작 월을 입력하세요."
       },
       "complex": {
         "title": "단지 선택",
@@ -23,19 +23,36 @@
         "data": {
           "certify_number": "인증번호"
         }
+      },
+      "choose": {
+        "title": "월패드 인증번호",
+        "description": "휴대폰 앱과 함께 쓰려면 앱에서 마지막으로 인증한 번호를 입력하세요. 새 번호를 요청하면 휴대폰 앱의 인증이 풀릴 수 있습니다.",
+        "menu_options": {
+          "existing_number": "앱에서 쓰는 번호 입력",
+          "new_number": "월패드로 새 번호 요청"
+        }
+      },
+      "existing_number": {
+        "title": "앱에서 쓰는 번호",
+        "description": "휴대폰 앱에서 마지막으로 인증한 번호로 로그인합니다. 새 번호를 요청하지 않습니다.",
+        "data": {
+          "certify_number": "인증번호"
+        }
       }
     },
     "error": {
       "cannot_connect": "서버에 연결할 수 없습니다.",
       "invalid_auth": "로그인/인증번호 요청에 실패했습니다. 아이디·비밀번호·단지를 확인하세요.",
       "invalid_code": "인증번호가 올바르지 않습니다.",
-      "invalid_month": "YYYY-MM 형식으로 입력하세요."
+      "invalid_month": "YYYY-MM 형식으로 입력하세요.",
+      "number_rejected": "서버가 이 번호를 거절했습니다. 앱에서 마지막으로 인증한 번호인지 확인하세요."
     },
     "abort": {
       "already_configured": "이미 등록된 계정입니다.",
       "invalid_auth": "재인증에 실패했습니다.",
       "reauth_successful": "재인증 완료",
-      "cannot_connect": "서버에 연결할 수 없습니다."
+      "cannot_connect": "서버에 연결할 수 없습니다.",
+      "reconfigure_successful": "인증번호를 바꿨습니다."
     }
   }
 }

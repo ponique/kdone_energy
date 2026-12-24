@@ -9,7 +9,7 @@
           "app_certify": "Existing certification number (optional)",
           "start_month": "Data start month (optional, e.g. 2025-10)"
         },
-        "description": "If you already completed wallpad certification, enter that number. Leave empty to request a new code on the wallpad. Enter a start month to exclude records from before you moved in."
+        "description": "If you know the wallpad number your phone app uses, enter it. If left empty, the next step lets you enter a number or request a new one. Enter a start month to exclude records from before you moved in."
       },
       "complex": {
         "title": "단지 선택",
@@ -23,19 +23,36 @@
         "data": {
           "certify_number": "인증번호"
         }
+      },
+      "choose": {
+        "title": "Wallpad certification number",
+        "description": "To keep using the phone app as well, enter the number you last certified in the app. Requesting a new number may sign the phone app out.",
+        "menu_options": {
+          "existing_number": "Enter the number the app uses",
+          "new_number": "Request a new number on the wallpad"
+        }
+      },
+      "existing_number": {
+        "title": "Number used by the app",
+        "description": "Signs in with the number last certified in the phone app. No new number is requested.",
+        "data": {
+          "certify_number": "Certification number"
+        }
       }
     },
     "error": {
       "cannot_connect": "서버에 연결할 수 없습니다.",
       "invalid_auth": "로그인/인증번호 요청에 실패했습니다. 아이디·비밀번호·단지를 확인하세요.",
       "invalid_code": "인증번호가 올바르지 않습니다.",
-      "invalid_month": "Use the YYYY-MM format."
+      "invalid_month": "Use the YYYY-MM format.",
+      "number_rejected": "The server rejected this number. Check that it is the one last certified in the app."
     },
     "abort": {
       "already_configured": "이미 등록된 계정입니다.",
       "invalid_auth": "재인증에 실패했습니다.",
       "reauth_successful": "재인증 완료",
-      "cannot_connect": "Failed to connect to the server."
+      "cannot_connect": "Failed to connect to the server.",
+      "reconfigure_successful": "The certification number was changed."
     }
   }
 }
